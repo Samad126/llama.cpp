@@ -1,0 +1,3 @@
+kv=f16  0.47.645.360 I Final estimate: PPL = 8.1775 +/- 0.10712
+kv=q8_0  0.48.229.010 I Final estimate: PPL = 8.1787 +/- 0.10714
+kv=q4_0  0.48.604.516 I Final estimate: PPL = 8.1968 +/- 0.10738

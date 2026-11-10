@@ -1,0 +1,7 @@
+upstream mtp-off  (run1)   code=  62.5  prose=  67.6  edit=  67.5  crc=d79f51,9b702b,40297d
+upstream draft-mtp (run1)  code= 100.1  prose=  89.3  edit= 103.1  accept=77%  crc=d79f51,cdcf5a,cecd72
+fork     draft-mtp (run1)  code=  91.5  prose=  89.5  edit= 102.6  accept=77%  crc=d79f51,cdcf5a,cecd72
+upstream mtp-off  (run2)   code=  61.1  prose=  61.2  edit=  61.1  crc=d79f51,9b702b,40297d
+upstream draft-mtp (run2)  code=  91.0  prose=  88.8  edit= 101.9  accept=77%  crc=d79f51,cdcf5a,cecd72
+fork     draft-mtp (run2)  code=  90.9  prose=  88.4  edit= 102.3  accept=77%  crc=d79f51,cdcf5a,cecd72
+PRESET mtp n=3 q8kv ub1024 code=  85.9  prose=  79.4  edit=  98.7  accept=71%  crc=f49605,1fd896,00fb89

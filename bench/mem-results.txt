@@ -1,0 +1,12 @@
+std  ctx8k  kv f16/f16             VRAM= 3130 MiB  RSS= 1062 MiB
+std  ctx32k kv f16/f16             VRAM= 3922 MiB  RSS= 1087 MiB
+std  ctx32k kv q8_0/q8_0           VRAM= 3560 MiB  RSS= 1099 MiB
+std  ctx32k kv q4_0/q4_0           VRAM= 3304 MiB  RSS= 1099 MiB
+std  ctx128k kv f16/f16            FAILED TO START
+std  ctx128k kv q8_0/q8_0          FAILED TO START
+mtp  ctx32k f16 +draft-mtp         VRAM= 4406 MiB  RSS= 1313 MiB
+mtp  ctx32k q8_0 +draft-mtp        VRAM= 4044 MiB  RSS= 1320 MiB
+std  ctx64k kv f16/f16             VRAM= 4978 MiB  RSS= 1121 MiB
+std  ctx64k kv q8_0/q8_0           VRAM= 4264 MiB  RSS= 1127 MiB
+std  ctx128k kv q4_0/q4_0          VRAM= 4648 MiB  RSS= 1191 MiB
+std  ctx128k kv q8_0 -ub256        FAILED TO START
