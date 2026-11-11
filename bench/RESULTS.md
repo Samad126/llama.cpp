@@ -91,3 +91,31 @@ The 9B gain is MTP (+65% over its own no-MTP run) plus 31 GPU layers (32 does no
 **Quality:** wikitext-2 perplexity on the 35B 5.634 vs 5.626 upstream (+0.15%, error bar +-0.13). Outputs are deterministic across rounds. They are not byte-identical to upstream because the CPU share of cache misses and MTP verification change the numerics slightly.
 
 **Caveats:** this is still engine-unchanged. The gain is a measured preset built on features that already exist upstream or in this tree, not new kernels. A cold server is slower for its first requests until the cache fills (first request measured 35 tok/s). One machine, three short prompts, +-4 tok/s run-to-run noise on individual cells. GPU runs at 45-63% utilization with no throttling during 35B generation, so there is probably more headroom in CPU/PCIe overlap, but my nsys capture was incomplete, so no engine patch was attempted. Also: `llama-bench` has no MoE-cache option (the sweep used the server).
+
+## Engine investigation: where the 35B time goes (and why no kernel/cache patch was made)
+
+Profiled the shipped 35B preset with `nsys` (CUDA graphs traced per node, 6 s of warm generation, about 50 tok/s):
+
+| Measurement | Result |
+|---|---|
+| GPU kernels | about 40% of wall time (matches nvidia-smi 45-63% util, no power/thermal throttle) |
+| Host-to-device copies | **51,587 copies, 16.2 GB in 6 s**, avg 0.31 MiB (one expert tensor each), 1.36 s of GPU time = 11.9 GB/s |
+| PCIe link under load | Gen4 **x8** (about 13 GB/s practical), so uploads already run at about 90% of the link |
+| CPU CUDA API time | 53% in `cudaStreamSynchronize` (per-layer: read the routing ids, plan, upload, continue; serial by design) |
+| Biggest GPU kernels | Q6_K mat-vec of the non-expert weights 28%, cached MoE mat-vec 27%, lm_head |
+
+Offline cache simulation (`bench/moe_cache_sim.py` on a `LLAMA_MOE_CACHE_TRACE` recording, 592k expert accesses, 1706 slots):
+
+| Policy | Hit rate |
+|---|---:|
+| LRU (current) | 55.9% |
+| Segmented LRU 50% | 56.9% (+1.0) |
+| LRU-2 | 55.8% |
+| LFU with decay | 38.7% |
+| Belady oracle (needs the future, unattainable) | 77.3% |
+
+Conclusions: uploads are PCIe-bound and the practical replacement-policy headroom is about 1 point (under 1% tg), so I did **not** change `llama-moe-cache.cpp` or the CUDA kernels. CPU share 0.75 equals 0.5 within noise and 1.0 is worse. The one remaining structural idea is overlapping the per-layer upload/sync with compute (speculative prefetch), which is a large and risky scheduler change with unproven payoff.
+
+**Workload caveat:** the headline numbers use one topic per fresh server. In a mixed session of 6 unrelated prompts repeated twice, a fresh topic ran at about **31 tok/s** and returned to about 48 once the cache had seen it, so expect 30-48 tok/s depending on how much the topic changes.
+
+**Robustness found while testing:** cache 2300 MiB crashed on a 3k-token prompt (runtime CUDA OOM). The shipped 2000 MiB passes `bench/stress.py`.
