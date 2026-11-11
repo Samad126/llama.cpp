@@ -64,3 +64,30 @@ scripts/build-tuned.sh
 python3 bench/spec_bench.py "label" build/bin ~/models/Qwen3.5-4B-MTP-Q4_K_M.gguf -fa on -ub 1024 --spec-type draft-mtp,ngram-mod --spec-draft-n-max 2
 python3 bench/mem_bench.py  "label" build/bin <model> -c 32768 -fa on
 ```
+
+---
+# Large models (35B-A3B MoE and 9B dense)
+
+Same machine. 35B = Qwen3.5-35B-A3B UD-IQ3_XXS with MTP head (13.1 GiB; 6 GB VRAM + host RAM). 9B = Qwen3.5-9B Q4_K_M MTP. Server tg, greedy, 256 tokens, raw data in `bench/big-model-results.txt`. Launch with `scripts/run-tuned.sh <model>` (profile auto-detected).
+
+| Generation (tok/s) | upstream best plain | fork preset |
+|---|---:|---:|
+| 35B-A3B (code / prose / edit) | 30.6 / 30.1 / 29.9 | **46 / 47 / 47** (+53%) |
+| 9B (code / prose / edit) | 27.8 / 27.4 / 27.5 | **49 / 43 / 52** (+57%) |
+
+Upstream defaults do not even start: plain `-ngl 99` runs out of VRAM on the 9B, and on the 35B below about 30 of 40 expert layers on the CPU.
+
+| 35B step | Effect |
+|---|---|
+| Best plain upstream (`-ncmoe 32`) | 30 tok/s |
+| MoE expert cache in VRAM (`--moe-cache-mib`, all experts on CPU, CPU computes half the misses) | +20% (about 36) |
+| Cache size 1024 -> 2300 MiB | still gaining; 2400+ does not fit |
+| MTP, draft length 2 | +25-30% on top (acceptance 84%); n=3 is slower |
+| Threads 6-16, P-core pinning | nothing (within +-2 tok/s) |
+| Smaller `-ub`/`-c` to fit a bigger cache | nothing measurable |
+
+The 9B gain is MTP (+65% over its own no-MTP run) plus 31 GPU layers (32 does not fit with the MTP head).
+
+**Quality:** wikitext-2 perplexity on the 35B 5.634 vs 5.626 upstream (+0.15%, error bar +-0.13). Outputs are deterministic across rounds. They are not byte-identical to upstream because the CPU share of cache misses and MTP verification change the numerics slightly.
+
+**Caveats:** this is still engine-unchanged. The gain is a measured preset built on features that already exist upstream or in this tree, not new kernels. A cold server is slower for its first requests until the cache fills (first request measured 35 tok/s). One machine, three short prompts, +-4 tok/s run-to-run noise on individual cells. GPU runs at 45-63% utilization with no throttling during 35B generation, so there is probably more headroom in CPU/PCIe overlap, but my nsys capture was incomplete, so no engine patch was attempted. Also: `llama-bench` has no MoE-cache option (the sweep used the server).

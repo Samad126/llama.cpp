@@ -1,0 +1,20 @@
+# spec_bench.py raw results, 256 new tokens, greedy, fresh server per prompt. tok/s: code / prose / edit
+# machine: i7-12650H, 16 GB RAM, RTX 3060 Mobile 6 GB. Qwen3.5-35B-A3B UD-IQ3_XXS (13.1 GiB), Qwen3.5-9B Q4_K_M (5.5 GiB)
+35B upstream ncmoe32 -c16k           30.6 / 30.1 / 29.9
+35B upstream ncmoe36 -c16k           27.2 / 26.6 / 27.1
+35B fork ncmoe36 cache0 (no MTP)     27.2 / 29.1 / 29.2
+35B fork ncmoe36 cache1024 (no MTP)  33.5 / 34.2 / 29.9
+35B fork ncmoe40 cache2300 share.5 (no MTP)  37.6 / 36.4 / 35.2
+35B +MTP n=2 ncmoe36 cache1024       42.6 / 38.8 / 39.6  accept 84%
+35B +MTP n=3 ncmoe36 cache1024       40.6 / 34.5 / 39.8  accept 77%
+35B +MTP n=2 ncmoe40 cache1800       41.3 / 39.0 / 47.4
+35B +MTP n=2 ncmoe40 cache2000       47.2 / 47.2 / 45.3
+35B +MTP n=2 ncmoe40 cache2200       51.1 / 47.8 / 46.2
+35B FINAL round1 (cache2300 share.5) 46.4 / 47.4 / 49.0  accept 84%
+35B FINAL round2                     45.9 / 46.1 / 44.8  accept 84%
+# cache >= 2400 MiB fails to allocate (cudaMalloc OOM); threads 6..16 and P-core pinning: all within +-2 tok/s
+9B upstream ngl30 (ngl>=36 OOM)      27.8 / 27.4 / 27.5
+9B fork ngl31 no MTP                 29.9 / 29.8 / 29.5
+9B FINAL round1 (ngl31 MTP n=2)      49.2 / 42.7 / 52.1  accept 81%
+9B FINAL round2                      48.8 / 43.0 / 51.4
+# perplexity wikitext-2, 10 x 2048, 35B: upstream 5.6256 +/- 0.1325; fork cache+share0.5 5.6341 +/- 0.1329 (+0.15%, within error)
