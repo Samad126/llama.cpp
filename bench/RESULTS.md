@@ -72,7 +72,7 @@ Same machine. 35B = Qwen3.5-35B-A3B UD-IQ3_XXS with MTP head (13.1 GiB; 6 GB VRA
 
 | Generation (tok/s) | upstream best plain | fork preset |
 |---|---:|---:|
-| 35B-A3B (code / prose / edit) | 30.6 / 30.1 / 29.9 | **46 / 47 / 47** (+53%) |
+| 35B-A3B (code / prose / edit) | 30.6 / 30.1 / 29.9 | **~45 / 46 / 45** at the safe 2000 MiB cache (+50%); 46/47/47 at the unsafe 2300 |
 | 9B (code / prose / edit) | 27.8 / 27.4 / 27.5 | **49 / 43 / 52** (+57%) |
 
 Upstream defaults do not even start: plain `-ngl 99` runs out of VRAM on the 9B, and on the 35B below about 30 of 40 expert layers on the CPU.
@@ -81,7 +81,7 @@ Upstream defaults do not even start: plain `-ngl 99` runs out of VRAM on the 9B,
 |---|---|
 | Best plain upstream (`-ncmoe 32`) | 30 tok/s |
 | MoE expert cache in VRAM (`--moe-cache-mib`, all experts on CPU, CPU computes half the misses) | +20% (about 36) |
-| Cache size 1024 -> 2300 MiB | still gaining; 2400+ does not fit |
+| Cache size 1024 -> 2300 MiB | still gaining, but **2300 crashes on a 3k-token prompt** (runtime CUDA OOM; short benchmarks did not show it). Shipped default is 2000 MiB (about 3% slower than 2300), which passes `bench/stress.py` with 3k and 10k-token prompts. 2150 also passes. |
 | MTP, draft length 2 | +25-30% on top (acceptance 84%); n=3 is slower |
 | Threads 6-16, P-core pinning | nothing (within +-2 tok/s) |
 | Smaller `-ub`/`-c` to fit a bigger cache | nothing measurable |

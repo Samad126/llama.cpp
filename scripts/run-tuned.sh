@@ -19,11 +19,12 @@ fi
 # Common: flash attention, MTP drafting of 2 tokens (3 is slower: acceptance falls), one slot (each extra slot costs VRAM).
 COMMON=(-m "$MODEL" -fa on --parallel 1 --spec-draft-n-max 2)
 case "$PROFILE" in
-  moe35)   # 35B-A3B MoE: all experts in host RAM, ~2.3 GB of VRAM used as an expert cache, CPU computes half of the misses.
-           # Measured ~47-55 tok/s vs ~32 for the best plain upstream setup. Cache size is limited by VRAM (2400+ fails to allocate).
+  moe35)   # 35B-A3B MoE: all experts in host RAM, ~2 GB of VRAM used as an expert cache, CPU computes half of the misses.
+           # Measured ~47-55 tok/s vs ~32 for the best plain upstream setup. 2300 benchmarks ~3% faster but CRASHES on a 3k-token prompt (CUDA OOM at runtime);
+           2000 passes bench/stress.py (3k and 10k prompts) with ~650 MiB VRAM headroom.
     CTX="${CTX:-16384}"
     FLAGS=("${COMMON[@]}" --spec-type draft-mtp -ngl 99 -ncmoe 40 -ub 1024 -c "$CTX" -t 8 -tb 8
-           --moe-cache-mib "${MOE_CACHE_MIB:-2300}" --moe-cache-cpu-share 0.5) ;;
+           --moe-cache-mib "${MOE_CACHE_MIB:-2000}" --moe-cache-cpu-share 0.5) ;;
   dense9)  # 9B dense Q4_K_M (5.5 GiB): full offload does not fit in 6 GB with context + MTP head, 31 of the layers fit.
     CTX="${CTX:-8192}"
     FLAGS=("${COMMON[@]}" --spec-type draft-mtp -ngl 31 -ub 512 -c "$CTX" -t 8 -tb 8) ;;
