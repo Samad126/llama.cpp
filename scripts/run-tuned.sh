@@ -21,7 +21,7 @@ COMMON=(-m "$MODEL" -fa on --parallel 1 --spec-draft-n-max 2)
 case "$PROFILE" in
   moe35)   # 35B-A3B MoE: all experts in host RAM, ~2 GB of VRAM used as an expert cache, CPU computes half of the misses.
            # Measured ~47-55 tok/s vs ~32 for the best plain upstream setup. 2300 benchmarks ~3% faster but CRASHES on a 3k-token prompt (CUDA OOM at runtime);
-           2000 passes bench/stress.py (3k and 10k prompts) with ~650 MiB VRAM headroom.
+           # 2000 passes bench/stress.py (3k and 10k prompts) with ~650 MiB VRAM headroom.
     CTX="${CTX:-16384}"
     FLAGS=("${COMMON[@]}" --spec-type draft-mtp -ngl 99 -ncmoe 40 -ub 1024 -c "$CTX" -t 8 -tb 8
            --moe-cache-mib "${MOE_CACHE_MIB:-2000}" --moe-cache-cpu-share 0.5) ;;

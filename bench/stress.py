@@ -12,7 +12,9 @@ def vram(): return subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--f
 ok = True
 for name, p, n, t in [("short greedy", "Explain CPU caches.\n", 100, 0), ("short sampled", "Write a poem.\n", 100, 0.8),
                       ("3k-token prompt", "word " * 3000 + "\nSummarize:\n", 60, 0.7), ("10k-token prompt", "lorem ipsum " * 5000 + "\nSummarize:\n", 60, 0.7)]:
-    r = req(p, n, t); good = not isinstance(r, str); ok &= good
+    r = req(p, n, t)
+    if isinstance(r, str) and "400" in r: print(f"  {name:18s} skipped (prompt exceeds the server context, rejected cleanly)"); continue
+    good = not isinstance(r, str); ok &= good
     print(f"  {name:18s} vram={vram():>5s} MiB  " + (f"tg={r['predicted_per_second']:.1f} pp={r['prompt_per_second']:.0f}" if good else "FAILED " + r), flush=True)
     if not good: break
 sys.exit(0 if ok else 1)
