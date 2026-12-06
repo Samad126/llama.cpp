@@ -12,4 +12,5 @@ cmake -B build \
   -DGGML_CUDA_FA_ALL_QUANTS=ON \
   -DCMAKE_C_FLAGS="-O3 -march=alderlake" \
   -DCMAKE_CXX_FLAGS="-O3 -march=alderlake"
-cmake --build build -j12 --target llama-bench llama-cli llama-server llama-perplexity
+cmake --build build -j12 --target llama-bench llama-cli llama-server llama-perplexity \
+  llama-quantize llama-tokenize llama-gguf-split test-backend-ops
