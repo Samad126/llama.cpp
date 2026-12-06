@@ -1279,6 +1279,11 @@ common_init_result::common_init_result(common_params & params, bool model_only) 
     auto mparams = common_model_params_to_llama(params);
     auto cparams = common_context_params_to_llama(params);
 
+    // a separate draft model brings its own MTP block, so the target does not need to load its own
+    if (params.speculative.has_dft() && !params.load_mtp) {
+        mparams.load_mtp = false;
+    }
+
     common_fit_apply(params, mparams, cparams);
 
     llama_model * model = common_model_load(params.model.get_paths(), mparams);
