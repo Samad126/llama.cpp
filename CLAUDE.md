@@ -22,6 +22,7 @@ Measured on this laptop (December 2026):
 | 9B, heretic 9B | 16k, ~66 | 8k, ~72 |
 | 4B-MTP | 64k, ~182 | 32k, ~184 |
 
+- **Browser and IDE open:** use `scripts/run-desktop.sh` (same arguments). For Qwen4 it forces mmap, MODE=chat and skips the RAM check: 62.6 tok/s at 16k with Firefox + VSCodium open, but idle app pages go to swap. A MemoryHigh cgroup cap to protect the apps was measured at 17-23 tok/s and rejected. Other models are unchanged.
 - **Faster variant:** `MODE=chat $L <model>` trades context for speed.
 - **Server flags:** extra llama-server flags go after the model path, e.g. `--port 8081` or `--alias qwen4`.
 - **Address:** the server listens on http://127.0.0.1:8080: web UI there, OpenAI-compatible API at `/v1`.

@@ -9,6 +9,7 @@
 #      NGL=<n>                       dense9: GPU layers
 #      D2T=auto|off|<file>           trimmed-vocabulary MTP draft made by scripts/make-mtp-d2t.py: same output, cheaper drafts
 #                                    (auto: ${D2T_DIR:-~/models/d2t}/<model file name>.d2t48k.gguf if it exists)
+#      RAM_GUARD=off                 start even if the RAM check fails (mmap pages are reclaimable; other apps may go to swap)
 #      PRINT_ONLY=1                  print the command and exit (sized for the VRAM and RAM free right now)
 set -euo pipefail
 if [[ $# -eq 0 || "$1" == -h || "$1" == --help ]]; then sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; exit 0; fi
@@ -135,7 +136,7 @@ if [[ -z "$RAM_CACHE" ]]; then
   RAM_CACHE=$(( (avail_mb - NEED_RAM_MIB) / 2 )); (( RAM_CACHE > 4096 )) && RAM_CACHE=4096; (( RAM_CACHE < 256 )) && RAM_CACHE=256
 fi
 FLAGS+=(--cache-ram "$RAM_CACHE")
-if (( avail_mb < NEED_RAM_MIB )); then
+if (( avail_mb < NEED_RAM_MIB )) && [[ "${RAM_GUARD:-on}" != off ]]; then
   echo "Only ${avail_mb} MiB RAM available; $PROFILE needs about ${NEED_RAM_MIB} MiB. Close apps (browsers/IDE), use LOAD=mmap or a smaller quant." >&2
   exit 1
 fi
