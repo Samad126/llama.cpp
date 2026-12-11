@@ -618,9 +618,7 @@ struct llama_moe_cache::impl {
                 l.experts = llama_moe_cache_layer_experts(model.layers[il], &model.w_scales, &scales);
                 l.scales.resize(l.experts.size());
                 for (size_t ip = 0; ip < l.experts.size(); ++ip) {
-                    ggml_tensor * bank   = g.banks[ip];
-                    ggml_tensor * cached = ggml_view_3d(ctx, bank, bank->ne[0], bank->ne[1], g.n_slots + n_zero, bank->nb[1], bank->nb[2], 0);
-                    ggml_format_name(cached, "moe_cache.%s", l.experts[ip]->name);
+                    ggml_tensor * cached = nullptr; // set once the banks are allocated, see below
                     llama_moe_cache_scales bound = scales[ip];
                     for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
                         ggml_tensor * scale      = scales[ip][k];
@@ -670,6 +668,21 @@ struct llama_moe_cache::impl {
             if (!no_alloc) {
                 ggml_backend_buffer_clear(d.buf.get(), 0);
                 d.buf_size = ggml_backend_buffer_get_size(d.buf.get());
+            }
+        }
+
+        // the experts of each layer are a tensor at the start of the bank, not a view of it:
+        // a view would be a graph node between the expert matmuls and keep the backend from fusing them
+        for (auto & [w, b] : bindings) {
+            const group & g = groups[layers[b.il].ig];
+            device & d = devices[g.id];
+            ggml_tensor * bank = g.banks[b.ip];
+            b.cached = ggml_new_tensor_3d(d.ctx.get(), bank->type, bank->ne[0], bank->ne[1], g.n_slots + n_zero);
+            ggml_format_name(b.cached, "moe_cache.%s", w->name);
+            if (no_alloc) {
+                b.cached->buffer = d.buf.get();
+            } else {
+                GGML_ASSERT(ggml_backend_tensor_alloc(d.buf.get(), b.cached, bank->data) == GGML_STATUS_SUCCESS);
             }
         }
         buf_host = llama_memory_bufs::alloc_buf(ctx_host.get(), buft_host, no_alloc, "MoE cache slot maps");
