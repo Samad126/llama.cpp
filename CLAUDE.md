@@ -13,14 +13,14 @@ $L ~/models/q35-9b-heretic/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.
 $L ~/models/Qwen3.5-4B-MTP-Q4_K_M.gguf
 ```
 
-Measured on this laptop (December 2026):
+Measured on this laptop (December 2026, balanced power profile; power-saver cuts the 9B to ~45 and slows Qwen4):
 
 | model | MODE=code (default) | MODE=chat |
 |---|---|---|
-| Qwen4 IQ1_S (PPL 6.36) | 32k context, ~74 tok/s | 16k, ~81 tok/s |
-| Qwen4 IQ2_XXS (PPL 6.08) | 32k, ~65 | 16k, ~70 |
-| 9B, heretic 9B | 16k, ~66 | 8k, ~72 |
-| 4B-MTP | 64k, ~182 | 32k, ~184 |
+| Qwen4 IQ1_S (PPL 6.36) | 32k context, ~82 tok/s | 16k, ~88 tok/s |
+| Qwen4 IQ2_XXS (PPL 6.08) | 32k, ~71 | 16k, ~75 |
+| 9B, heretic 9B | 16k, ~66 | 8k, ~73 |
+| 4B-MTP | 64k, ~189 | 32k, ~192 |
 
 - **Browser and IDE open:** use `scripts/run-desktop.sh` (same arguments). For Qwen4 it forces mmap, MODE=chat and skips the RAM check: 62.6 tok/s at 16k with Firefox + VSCodium open, but idle app pages go to swap. A MemoryHigh cgroup cap to protect the apps was measured at 17-23 tok/s and rejected. Other models are unchanged.
 - **Faster variant:** `MODE=chat $L <model>` trades context for speed.

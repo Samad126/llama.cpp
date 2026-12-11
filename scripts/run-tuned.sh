@@ -52,7 +52,9 @@ free_vram_mib() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nouni
 
 # Common: flash attention, one slot (each extra slot costs VRAM), speculative drafting (the profiles set the draft length)
 # with the trimmed draft if there is one, else the model's own MTP head, else n-gram lookup (no MTP head)
-BASE=(-m "$MODEL" -fa on --parallel 1)
+# -bs: the target samples on the GPU, so a verify step reads back token ids instead of n_draft+1 rows of 248k logits
+#      (Qwen4: 0.96 ms -> 0.01 ms of host time per step); requests with a grammar or n_probs fall back to CPU sampling
+BASE=(-m "$MODEL" -fa on --parallel 1 -bs)
 if [[ ${#DRAFT[@]} -gt 0 ]]; then SPEC=(--spec-type draft-mtp "${DRAFT[@]}"); SPEC_INFO=$(basename "$D2T")
 elif (( HAS_MTP )); then SPEC=(--spec-type draft-mtp); SPEC_INFO=in-file-mtp
 else SPEC=(--spec-type ngram-mod); SPEC_INFO=ngram-mod-no-mtp-head; fi
