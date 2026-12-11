@@ -310,3 +310,57 @@ Re-checked:
   - heretic 9B in chat mode (70.6 tok/s) and code mode (62.4 tok/s)
 
 These changes belong to proposed commits 5 (`scripts/run-tuned.sh`, `CLAUDE.md`) and 6 (`bench/results/nomtp.csv`, `RESULTS.md`).
+
+## 2026-12-06 to 12-11: engine round 2 (profiling-driven)
+
+### Profile of the Qwen4 IQ1_S chat preset (nsys)
+
+- One verify step (3 tokens) is ~3250 kernels. GPU busy 75%: kernels 59%, expert uploads 13.6%; idle 25%.
+- One MoE layer: routing round-trip ~33 us, expert uploads 0-350 us (serial on the compute stream), cached-expert graph ~130 us, main graph ~310 us.
+- Kernel time per step: dense mat-vec 8.7 ms, MoE mat-vec 5.4 ms. Large-K matrices run at 200-222 GB/s, small-K ones far lower:
+
+| matrix | K -> rows | per call (3 tokens) | bandwidth |
+|---|---|---:|---:|
+| hyper-connection up, Q4_K | 256 -> 8192 | 28.7 us, 83 per step | 41 GB/s |
+| routed expert down, IQ2_XXS, 8 of 256 | 512 -> 2048 | 68.5 us, 32 per step | ~66 GB/s |
+| shared expert down, Q5_K | 512 -> 2048 | 8.7 us, 40 per step | 83 GB/s |
+
+### Lane groups in mmvq
+
+With 1-2 quant blocks per row, most threads of a block idle. Now groups of 4-32 threads each take their own rows (dense mat-vec with 1-4 columns, and the MoE multi-token kernel), only when a row needs at most one warp. `test-backend-ops perf`, old -> new (us):
+
+| case | 1 token | 2 | 3 | 4 |
+|---|---|---|---|---|
+| Q4_K 8192 x K256 | 12.6 -> 7.2 | 20.7 -> 9.8 | 25.8 -> 12.3 | 31.9 -> 15.8 |
+| Q5_K 2048 x K512 | 5.6 -> 5.3 | 7.7 -> 6.7 | 9.1 -> 8.3 | 11.0 -> 10.4 |
+| MoE IQ2_XXS down 2048 x K512 | 41.7 -> 19.7 | 64.8 -> 41.3 | 95.3 -> 59.7 | 125.9 -> 77.9 |
+| MoE IQ2_XS down 2048 x K512 | 43.5 -> 20.6 | 66.8 -> 43.8 | 98.0 -> 63.3 | 129.6 -> 82.7 |
+
+A first version also took K 2048 rows (64 threads) and was 19% slower on IQ1_S single-token gate/up; limiting it to rows that fit one warp fixed that. `test-backend-ops`: MUL_MAT 2984, MUL_MAT_ID 1211, MUL_MAT_FUSION 1620 cases pass (small-K cases added to eval and perf). End to end, interleaved: IQ1_S chat 76.2 -> 83.0 and 72.6 -> 81.9; output checksums identical.
+
+### MoE cache: tensors instead of views
+
+The cache bound each layer's experts as `ggml_view_3d` of its bank. The VIEW node landed between the gate and up MUL_MAT_ID, so the CUDA gate+up+GLU fusion never matched a cached layer (it did for the MTP layer). Now each layer's experts are a plain tensor at the bank address (`ggml_backend_tensor_alloc`); all 40 layers fuse. Interleaved: 79.3 -> 83.2, 78.8 -> 79.9. `test-llama-archs` MoE-cache config passes.
+
+### Scheduler: no blocking sync after host-input copies
+
+After the async copy of a CPU split's result, the scheduler synchronized the backend, so the next graph launched only after the GPU finished (~25 us idle per layer). It now records an event, and waits before a split on another backend, on errors and at the end of the graph. Three pairs: -0.5%, +5.5%, +0.9%.
+
+### GPU sampling (`-bs`)
+
+Host timers per verify step: target sample+accept 964 us (3 rows of 248k logits read back and sampled on the CPU), draft generation 1743 us, draft catch-up 422 us. With `-bs` sample+accept is 12 us. Inactive default samplers become empty samplers that also run on the GPU; a JSON-schema request falls back to CPU sampling and returns valid output. 9B code, same binary: with -bs 46.7/46.9 vs 43.9 without (power-saver profile, relative only).
+
+### Rejected
+
+- Next-layer expert prefetch: layer L+1's router on layer L's FFN input predicts its experts (recall 58.7%, precision 59.4%, 44.5% of misses predictable); the copy callback reads the prediction with the routing ids and uploads predicted misses on a second stream. Bit-exact at cpu-share 0, but -8..-10% end to end even with rank-0 predictions only (60% of uploads used, 4.6% of misses avoided): the per-layer prediction graph costs more than it hides.
+- `--moe-cache-cpu-share 0.35`: 79.2 vs 86.8 at 0.5.
+
+### Not done
+
+- The draft context rebuilds its graph twice per step (catch-up 3 tokens, draft steps 1 token; 180-300 us each).
+- IQ1_S gate/up at ~120 GB/s is bound by IQ1_S unpacking; sharing it across tokens that pick the same expert needs per-type dot products.
+- Power: on 2026-12-11 the profile had switched to power-saver after a reboot (9B ~45 instead of ~66 tok/s); the owner set it back to balanced.
+
+### Final verification (balanced profile, `bench/verify_presets.sh`)
+
+All 8 presets pass the stress test. IQ1_S 82.1 code / 88.3 chat, IQ2_XXS 71.0 / 74.8, 9B 66.0 / 72.8, 4B 189.1 / 191.6 tok/s.

@@ -2,6 +2,30 @@
 
 **Machine:** ASUS TUF Dash F15 (FX517ZM): i7-12650H, 16 GB RAM, RTX 3060 Laptop 6 GB (70 W cap), PCIe Gen4 x8, CUDA 13, Linux Mint (Ubuntu 24.04 base), AC power. PRIME on-demand, so the desktop runs on the iGPU and 5758 MiB of VRAM is free.
 
+## December 2026, engine round 2: small-K kernels, cache fusion, GPU sampling
+
+Same harness and presets (`bench/verify_presets.sh`, balanced power profile, 2026-12-11). Every preset passes `bench/stress.py` (24k-token prompts) with the same VRAM peak as before.
+
+| model | before (re-tune below) | now, code / chat | gain |
+|---|---:|---:|---:|
+| Qwen4-35B-A3B IQ1_S | 73.7 / 80.6 | **82.1 / 88.3** | +10-11% |
+| Qwen4-35B-A3B IQ2_XXS | 65.3 / 69.7 | **71.0 / 74.8** | +7-9% |
+| Qwen3.5-9B | 65.6 / 72.2 | 66.0 / 72.8 | 0 |
+| Qwen3.5-4B-MTP | 181.6 / 184.2 | **189.1 / 191.6** | +4% |
+
+Measured interleaved against a build of the previous commit in the same thermal state (6 prompts, greedy): Qwen4 IQ1_S chat 73.7 -> 82.2 and 73.4 -> 82.3, IQ2_XXS chat 68.3 -> 76.1, IQ1_S code 75.1 -> 82.1, IQ2_XXS code 65.5 -> 71.8. Draft acceptance and prompt speed are unchanged; IQ1_S outputs are byte-identical.
+
+What changed (profile and details in `bench/results/overnight-log.md`):
+
+| change | why | effect |
+|---|---|---|
+| Lane groups in mmvq (`ggml/src/ggml-cuda/mmvq.cu`) | rows with K 256/512 have 1-2 quant blocks, so most threads idled: Qwen4's hyper-connection up ran at 41 GB/s, the routed expert down at ~66 GB/s | those kernels 1.6-2.1x faster; Qwen4 +9..13% |
+| MoE cache experts as tensors, not views (`src/llama-moe-cache.cpp`) | the view node sat between the gate and up matmuls and blocked the CUDA gate+up+SwiGLU fusion for every cached layer | +1..5% |
+| No blocking sync after host-input copies (`ggml/src/ggml-backend.cpp`) | the host waited for the GPU before launching the next graph after each CPU-part copy | ~+2% (noisy) |
+| `-bs` in the launcher | the target read back n_draft+1 rows of 248k logits and sampled them on the CPU | Qwen4 host time per step 0.96 -> 0.01 ms; 4B +4%; grammar and n_probs requests fall back to CPU sampling |
+
+Measured and rejected: next-layer expert prefetch (layer L+1's router on layer L's input, 59% recall, uploads on a second stream) lost 8-10% even when limited to its best predictions; `--moe-cache-cpu-share 0.35` lost 9%.
+
 ## December 2026 re-tune: trimmed MTP drafts, pinned MoE experts, VRAM-sized cache
 
 Generation speed in tok/s: 6 prompts x 256 new tokens (code, prose, copy-heavy edit, C code, reasoning, refactor), greedy, one server per config, warm-up first. Raw data: `bench/results/*.csv`; history: `bench/results/overnight-log.md`.
