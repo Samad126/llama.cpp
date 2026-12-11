@@ -1269,6 +1269,11 @@ struct ggml_backend_sched {
     int n_prefetched;
     int prefetch_split;     // the split that reads the prefetched inputs
     int prefetch_backend_id; // the backend that copies them
+
+    // async copies of host data that a backend may still read, see ggml_backend_sched_wait_host_read
+    ggml_backend_event_t host_read_events[GGML_SCHED_MAX_BACKENDS]; // created on first use, NULL if the backend has no events
+    bool                 host_read_tried [GGML_SCHED_MAX_BACKENDS];
+    int                  host_read_backend_id; // -1 if no copy is pending
 };
 
 #define hash_id(tensor) ggml_hash_find_or_insert(&sched->hash_set, tensor)
@@ -2280,6 +2285,33 @@ static void ggml_backend_sched_prefetch_inputs(ggml_backend_sched_t sched, int s
     }
 }
 
+// wait for the async copies that read host data, before the host writes host buffers again
+static void ggml_backend_sched_wait_host_read(ggml_backend_sched_t sched) {
+    if (sched->host_read_backend_id >= 0) {
+        ggml_backend_event_synchronize(sched->host_read_events[sched->host_read_backend_id]);
+        sched->host_read_backend_id = -1;
+    }
+}
+
+// the host data of the async copies just queued on a backend can be overwritten by later splits or by the user:
+// a split on another backend, or the end of the graph, waits for them, so the split of this backend does not have to
+static void ggml_backend_sched_defer_host_read(ggml_backend_sched_t sched, int backend_id) {
+    ggml_backend_t backend = sched->backends[backend_id];
+    if (!sched->host_read_tried[backend_id]) {
+        sched->host_read_tried[backend_id]  = true;
+        sched->host_read_events[backend_id] = ggml_backend_event_new(backend->device);
+    }
+    if (sched->host_read_events[backend_id] == NULL) {
+        ggml_backend_synchronize(backend);
+        return;
+    }
+    if (sched->host_read_backend_id != backend_id) {
+        ggml_backend_sched_wait_host_read(sched);
+    }
+    ggml_backend_event_record(sched->host_read_events[backend_id], backend);
+    sched->host_read_backend_id = backend_id;
+}
+
 static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t sched) {
     GGML_ASSERT(sched);
     struct ggml_backend_sched_split * splits = sched->splits;
@@ -2290,6 +2322,10 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
         struct ggml_backend_sched_split * split = &splits[split_id];
         int split_backend_id = split->backend_id;
         ggml_backend_t split_backend = sched->backends[split_backend_id];
+
+        if (sched->host_read_backend_id >= 0 && sched->host_read_backend_id != split_backend_id) {
+            ggml_backend_sched_wait_host_read(sched);
+        }
 
         // ensure the previous split's async work has completed before we start
         // this split, the allocator may have reused buffer regions across splits
@@ -2310,9 +2346,8 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
                 host_read_pending |= ggml_backend_sched_copy_input(sched, split, input);
             }
         }
-        // the host data of async copies can be overwritten by later splits or by the user after this function returns
         if (host_read_pending) {
-            ggml_backend_synchronize(split_backend);
+            ggml_backend_sched_defer_host_read(sched, split_backend_id);
         }
         // after the copies above, which may read host memory reused by the copies of the next split
         // before the weights, whose copy callback may queue large uploads
@@ -2327,6 +2362,7 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
         if (!sched->callback_eval) {
             enum ggml_status ec = ggml_backend_graph_compute_async(split_backend, &split->graph);
             if (ec != GGML_STATUS_SUCCESS) {
+                ggml_backend_sched_wait_host_read(sched);
                 return ec;
             }
         } else {
@@ -2349,6 +2385,7 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
 
                 enum ggml_status ec = ggml_backend_graph_compute_async(split_backend, &gv);
                 if (ec != GGML_STATUS_SUCCESS) {
+                    ggml_backend_sched_wait_host_read(sched);
                     return ec;
                 }
 
@@ -2370,6 +2407,9 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
 
         prev_backend_id = split_backend_id;
     }
+
+    // the caller may write the host data after this function returns
+    ggml_backend_sched_wait_host_read(sched);
 
     return GGML_STATUS_SUCCESS;
 }
@@ -2399,6 +2439,7 @@ ggml_backend_sched_t ggml_backend_sched_new(
 
     sched->n_backends = n_backends;
     sched->n_copies = parallel ? GGML_SCHED_MAX_COPIES : 1;
+    sched->host_read_backend_id = -1;
 
     // initialize hash table
     // FIXME: needs to be size*2 to account for leafs (do it in graph_split instead)
@@ -2460,6 +2501,7 @@ void ggml_backend_sched_free(ggml_backend_sched_t sched) {
             ggml_backend_event_free(sched->events[b][c]);
         }
         ggml_backend_event_free(sched->prefetch_events[b]);
+        ggml_backend_event_free(sched->host_read_events[b]);
     }
     ggml_gallocr_free(sched->galloc);
     ggml_free(sched->ctx);
